@@ -7,8 +7,6 @@ import {
   writtenPageRef,
   unresolvedRefs,
   mapSectionRefs,
-  withAssetIdentity,
-  withoutAssetIdentity,
 } from '../src/links.js'
 
 const pages = [
@@ -52,38 +50,5 @@ describe('page links', () => {
     const stored = mapSectionRefs(section, (ref) => storedPageRef(ref, index))
     expect(stored.content.content[0].content[0].marks[0].attrs.href).toBe('page:a1b2c3d4')
     expect(section.content.content[0].content[0].marks[0].attrs.href).toBe('page:hours')
-  })
-})
-
-describe('withoutAssetIdentity', () => {
-  it('leaves an uploaded asset\'s identity out of what an agent reads, and a write gives it back', () => {
-    const hash = 'c3ee7f0d40cacb2c7190f04084a9d1e8c2c3518752a8a8b6d82339b494bb3342'
-    const d = { type: 'doc', content: [{ type: 'image', attrs: { src: `/static/asset/dist/${hash}/base.webp`, assetId: hash, assetExt: 'webp', alt: 'Counter' } }] }
-    withoutAssetIdentity(d)
-    expect(d.content[0].attrs).toEqual({ src: `/static/asset/dist/${hash}/base.webp`, alt: 'Counter' })
-    withAssetIdentity(d)
-    expect(d.content[0].attrs).toMatchObject({ assetId: hash, assetExt: 'webp' })
-  })
-})
-
-describe('withAssetIdentity', () => {
-  const hash = 'c3ee7f0d40cacb2c7190f04084a9d1e8c2c3518752a8a8b6d82339b494bb3342'
-  it('gives a picture whose address is an uploaded asset its identity back', () => {
-    const d = { type: 'doc', content: [{ type: 'image', attrs: { src: `/static/asset/dist/${hash}/base.webp`, alt: 'Counter' } }] }
-    withAssetIdentity(d)
-    expect(d.content[0].attrs).toMatchObject({ assetId: hash, assetExt: 'webp', src: `/static/asset/dist/${hash}/base.webp` })
-  })
-
-  it('takes a whole address back to the asset\'s path, and leaves any other picture alone', () => {
-    const d = {
-      type: 'doc',
-      content: [
-        { type: 'image', attrs: { src: `http://localhost:8080/static/asset/dist/${hash}/base.webp` } },
-        { type: 'image', attrs: { src: 'https://images.example.com/bread.jpg' } },
-      ],
-    }
-    withAssetIdentity(d)
-    expect(d.content[0].attrs).toMatchObject({ src: `/static/asset/dist/${hash}/base.webp`, assetId: hash })
-    expect(d.content[1].attrs).toEqual({ src: 'https://images.example.com/bread.jpg' })
   })
 })

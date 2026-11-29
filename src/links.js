@@ -114,35 +114,3 @@ export function pageRefPages(pagesInOrder) {
     dynamic: p.row?.data?.is_dynamic === true,
   }))
 }
-
-// An uploaded asset's address: `/static/asset/dist/<sha-256>/<file>.<ext>`, root-relative or whole.
-const ASSET = /\/static\/asset\/dist\/([0-9a-f]{64})\/[^/?#]+\.([a-z0-9]+)(?:[?#].*)?$/i
-
-/**
- * A document's pictures as an agent reads them: an uploaded asset's identity left out, since its
- * address carries it and a write gives it back. Mutates.
- */
-export function withoutAssetIdentity(node) {
-  if (!node || typeof node !== 'object') return node
-  if (node.type === 'image' && typeof node.attrs?.src === 'string' && ASSET.test(node.attrs.src)) {
-    delete node.attrs.assetId
-    delete node.attrs.assetExt
-  }
-  if (Array.isArray(node.content)) for (const child of node.content) withoutAssetIdentity(child)
-  return node
-}
-
-/** A document's pictures, each whose address is an uploaded asset's given its identity back. Mutates. */
-export function withAssetIdentity(node) {
-  if (!node || typeof node !== 'object') return node
-  if (node.type === 'image' && typeof node.attrs?.src === 'string') {
-    const m = ASSET.exec(node.attrs.src)
-    if (m) {
-      node.attrs.src = node.attrs.src.slice(node.attrs.src.indexOf('/static/asset/dist/'))
-      node.attrs.assetId ??= m[1]
-      node.attrs.assetExt ??= m[2].toLowerCase()
-    }
-  }
-  if (Array.isArray(node.content)) for (const child of node.content) withAssetIdentity(child)
-  return node
-}

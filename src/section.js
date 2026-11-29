@@ -20,6 +20,30 @@ import { markdownToProseMirror } from '@uniweb/content-reader'
 import { serializeSection } from '@uniweb/content-writer'
 import { isSectionKey } from '@uniweb/schemas/section'
 
+// An uploaded asset's address: `/static/asset/dist/<sha-256>/<file>.<ext>`, root-relative or whole.
+const ASSET = /\/static\/asset\/dist\/([0-9a-f]{64})\/[^/?#]+\.([a-z0-9]+)(?:[?#].*)?$/i
+
+/**
+ * A document's pictures, each whose address is an uploaded asset's given that asset's identity,
+ * and its address taken back to the asset's path. A picture's identity is never in the Markdown
+ * (content-writer prints none, and content-reader reads none), since it belongs to the address it
+ * stood beside: a picture kept gets its identity back from its address, and one whose address an
+ * agent changed gets the new address's, or none. Mutates.
+ */
+function withAssetIdentity(node) {
+  if (!node || typeof node !== 'object') return node
+  if (node.type === 'image' && typeof node.attrs?.src === 'string') {
+    const m = ASSET.exec(node.attrs.src)
+    if (m) {
+      node.attrs.src = node.attrs.src.slice(node.attrs.src.indexOf('/static/asset/dist/'))
+      node.attrs.assetId = m[1]
+      node.attrs.assetExt = m[2].toLowerCase()
+    }
+  }
+  if (Array.isArray(node.content)) for (const child of node.content) withAssetIdentity(child)
+  return node
+}
+
 /** A section that can't be read as written, said in words an agent can act on. */
 export class SectionError extends Error {
   constructor(message) {
@@ -132,7 +156,7 @@ export function readSection(markdown, { types = null } = {}) {
   Object.assign(params, props ?? {})
   if (fetch !== undefined) params.fetch = fetch
 
-  const content = markdownToProseMirror(body, { onWarning: (message) => notes.push(String(message)) })
+  const content = withAssetIdentity(markdownToProseMirror(body, { onWarning: (message) => notes.push(String(message)) }))
 
   const section = { type }
   const stableId = id === undefined || id === null || id === '' ? null : String(id)

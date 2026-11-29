@@ -81,6 +81,32 @@ describe('writeSection', () => {
     expect(readSection(writeSection(section)).section).toEqual(section)
   })
 
+  it("writes no picture's identity, and reading it back gives an uploaded asset's from its address", () => {
+    const sha = 'c'.repeat(64)
+    const section = { type: 'Hero', content: { type: 'doc', content: [{ type: 'image', attrs: { src: `/static/asset/dist/${sha}/photo.jpg`, caption: null, alt: 'A loaf', role: 'image', assetId: sha, assetExt: 'jpg' } }] } }
+    const md = writeSection(section)
+    expect(md).not.toMatch(/assetId|assetExt/)
+    expect(readSection(md).section.content.content[0].attrs).toMatchObject({ assetId: sha, assetExt: 'jpg' })
+  })
+
+  it("takes a whole address to an uploaded asset back to its path, and gives any other picture no identity", () => {
+    const sha = 'd'.repeat(64)
+    const { section } = readSection(`---\ntype: Hero\n---\n\n![A](http://localhost:8080/static/asset/dist/${sha}/base.webp)\n\n![B](https://images.example.com/bread.jpg)\n`)
+    const [a, b] = section.content.content.map((n) => n.attrs)
+    expect(a).toMatchObject({ src: `/static/asset/dist/${sha}/base.webp`, assetId: sha, assetExt: 'webp' })
+    expect(b.src).toBe('https://images.example.com/bread.jpg')
+    expect(b).not.toHaveProperty('assetId')
+  })
+
+  it("gives a picture whose address an agent changed the new address's identity, never the old one's", () => {
+    const old = 'e'.repeat(64)
+    const section = { type: 'Hero', content: { type: 'doc', content: [{ type: 'image', attrs: { src: `/static/asset/dist/${old}/photo.jpg`, alt: 'A loaf', assetId: old, assetExt: 'jpg' } }] } }
+    const edited = writeSection(section).replace(`/static/asset/dist/${old}/photo.jpg`, 'https://cdn.example.com/new-loaf.jpg')
+    const attrs = readSection(edited).section.content.content[0].attrs
+    expect(attrs.src).toBe('https://cdn.example.com/new-loaf.jpg')
+    expect(attrs).not.toHaveProperty('assetId')
+  })
+
   it('puts a param named like a frontmatter key under `props:`, so it reads back', () => {
     const section = { type: 'Card', params: { hidden: 'not a draft flag', size: 'lg' }, content: { type: 'doc', content: [] } }
     const md = writeSection(section)

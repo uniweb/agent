@@ -19,7 +19,7 @@ import { languagesOf, pagesInOrder, pick, pickDocument, changedSince } from './s
 import { vocabularyText } from './vocabulary.js'
 import { writingTools } from './writing.js'
 import { promotionTools } from './promotion.js'
-import { mapSectionRefs, pageRefIndex, pageRefPages, unresolvedRefs, withoutAssetIdentity, writtenPageRef } from './links.js'
+import { mapSectionRefs, pageRefIndex, pageRefPages, unresolvedRefs, writtenPageRef } from './links.js'
 
 /** A refusal said to the agent: the message is the whole answer. */
 export class ToolRefusal extends Error {}
@@ -164,7 +164,6 @@ export function agentTools({ client, project = false }) {
         out.push('')
         try {
           const shown = mapSectionRefs({ ...d, content: pickDocument(d.content, language) }, (ref) => writtenPageRef(ref, index))
-          withoutAssetIdentity(shown.content)
           out.push(writeSection(shown).trimEnd())
           const dead = unresolvedRefs(shown, index)
           if (dead.length) out.push('', `Links here that go nowhere, since they name no page of this site: ${dead.join(', ')}. Link a page by its route: page:/ for the home page, page:hours for /hours.`)

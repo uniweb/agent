@@ -17,7 +17,7 @@ import { uuidv7 } from './ids.js'
 import { howItReads } from './reading.js'
 import { readSection } from './section.js'
 import { pagesInOrder, pick } from './site.js'
-import { mapSectionRefs, mintPageId, pageRefIndex, pageRefPages, storedPageRef, unresolvedRefs, withAssetIdentity } from './links.js'
+import { mapSectionRefs, mintPageId, pageRefIndex, pageRefPages, storedPageRef, unresolvedRefs } from './links.js'
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -109,7 +109,6 @@ export function writingTools(ctx) {
       (ref) => `The link ${ref} names no page of this site, so it goes nowhere. Link a page by its route: page:/ for the home page, page:hours for /hours, and #id after it for a section.`,
     )
     const stored = mapSectionRefs(section, (ref) => storedPageRef(ref, index))
-    withAssetIdentity(stored.content)
     return { section: stored, written: [...notes, ...dead] }
   }
 
