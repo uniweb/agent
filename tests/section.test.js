@@ -73,6 +73,15 @@ describe('writeSection', () => {
     expect(readSection(writeSection(section)).section).toEqual(section)
   })
 
+  it("reads back a stored picture's identity", () => {
+    const sha = 'c'.repeat(64)
+    const picture = { src: `/static/asset/dist/${sha}/photo.jpg`, caption: null, alt: 'A loaf', role: 'image', assetId: sha, assetExt: 'jpg' }
+    const section = { type: 'Hero', content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'image', attrs: picture }] }] } }
+    const back = JSON.stringify(readSection(writeSection(section)).section.content)
+    expect(back).toContain(`"assetId":"${sha}"`)
+    expect(back).toContain('"assetExt":"jpg"')
+  })
+
   it('puts a param named like a frontmatter key under `props:`, so it reads back', () => {
     const section = { type: 'Card', params: { hidden: 'not a draft flag', size: 'lg' }, content: { type: 'doc', content: [] } }
     const md = writeSection(section)
