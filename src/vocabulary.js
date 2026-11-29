@@ -11,6 +11,7 @@
 import { describeContent } from '@uniweb/schemas/content'
 import { normalizeFoundationSchema } from '@uniweb/schemas/foundation'
 import { getFamily, resolveFamily } from '@uniweb/schemas/families'
+import { localize } from '@uniweb/schemas/labels'
 
 const KIND_WORDS = {
   heading: 'heading',
@@ -27,12 +28,20 @@ const KIND_WORDS = {
   code: 'code',
 }
 
+/**
+ * A foundation's words as an agent reads them: a string as written, or an `{ en, fr, … }` map's English
+ * (the component-metadata reference, § Localized labels), since an agent works in English. A map
+ * printed as it is reads `[object Object]`.
+ */
+const words = (text) => (localize(text, 'en') ?? '').trim()
+
 function contentLines(elements, indent = '    ') {
   const lines = []
   for (const e of Array.isArray(elements) ? elements : []) {
     const what = KIND_WORDS[e.kind] ?? e.kind
     const count = e.min != null || e.max != null ? ` ${e.min ?? 0}–${e.max ?? 'any'}` : ''
-    lines.push(`${indent}- ${e.element ?? e.key ?? what}: ${what}${count}${e.label ? ` — ${e.label}` : ''}`)
+    const label = words(e.label)
+    lines.push(`${indent}- ${e.element ?? e.key ?? what}: ${what}${count}${label ? ` — ${label}` : ''}`)
     if (Array.isArray(e.content)) lines.push(...contentLines(e.content, `${indent}  `))
   }
   return lines
@@ -46,7 +55,7 @@ function contentLines(elements, indent = '    ') {
 function optionWords(option) {
   if (!option || typeof option !== 'object') return { value: String(option), label: '' }
   const value = String(option.value)
-  const label = typeof option.label === 'string' ? option.label.trim() : ''
+  const label = words(option.label)
   return { value, label: label && label.toLowerCase() !== value.toLowerCase() ? label : '' }
 }
 
@@ -89,7 +98,7 @@ function varLines(vars) {
     } else if (typeof d.type === 'string') {
       steps = d.type
     }
-    const description = typeof d.description === 'string' ? d.description.trim() : ''
+    const description = words(d.description)
     const fallback = d.default != null && d.default !== '' ? ` (default ${d.default})` : ''
     lines.push(`- ${name}: ${`${[description, steps].filter(Boolean).join('; ')}${fallback}`.trim()}`)
   }
@@ -177,7 +186,8 @@ export function vocabularyText({ ref, schema, info = null }) {
   // The scope a short `@/x` ref names, the foundation's own (`@acme/marketing@1.2.0` → `@acme`).
   const scope = /^(@[a-z0-9][a-z0-9._-]*)\//i.exec(String(ref ?? ''))?.[1]
   const normalized = normalizeFoundationSchema(schema, { scope, strict: false })
-  const lines = [`Foundation ${ref}${info?.description ? ` — ${info.description}` : ''}`, '']
+  const about = words(info?.description)
+  const lines = [`Foundation ${ref}${about ? ` — ${about}` : ''}`, '']
   const families = new Set()
   for (const [name, t] of Object.entries(normalized)) {
     // A schema's own blocks (`_self`, the data schemas it registers) are no section type.
@@ -194,7 +204,7 @@ export function vocabularyText({ ref, schema, info = null }) {
     const declaredFamily = typeof t.family === 'string' && t.family.trim() ? t.family.trim() : null
     const family = declaredFamily ? resolveFamily({ family: declaredFamily }).id : null
     if (family) families.add(family)
-    lines.push(`  ${t.description ?? '(no description)'}${declaredFamily ? ` [family: ${family ?? declaredFamily}]` : ''}`)
+    lines.push(`  ${words(t.description) || '(no description)'}${declaredFamily ? ` [family: ${family ?? declaredFamily}]` : ''}`)
     const { declared, elements } = describeContent(t)
     if (declared) {
       lines.push('  content it reads:')
