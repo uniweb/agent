@@ -76,9 +76,30 @@ function settingLines(params) {
           .join(' | ')
       : d?.type ?? ''
     const fallback = d?.default != null ? ` (default ${JSON.stringify(d.default)})` : ''
-    lines.push(`    - ${name}: ${options}${fallback}`)
+    const when = conditionWords(d?.condition)
+    // Its own words, which say what a setting with no options means (`until: string` is a date).
+    const said = [words(d?.label), words(d?.description)].filter(Boolean).join(': ')
+    lines.push(`    - ${name}: ${options}${fallback}${when ? `, when ${when}` : ''}${said ? ` — ${said}` : ''}`)
   }
   return lines
+}
+
+/**
+ * When a setting applies, from its `condition` (the component-metadata reference, § Conditional
+ * properties): `{ layout: 'cards' }` is "layout is cards", and `{ layout: { $in: ['a', 'b'] } }`
+ * "layout is a or b". Any other form is shown as written.
+ */
+function conditionWords(condition) {
+  if (!condition || typeof condition !== 'object' || Array.isArray(condition)) return ''
+  const either = (values) => (values.length > 1 ? `${values.slice(0, -1).join(', ')} or ${values.at(-1)}` : String(values[0]))
+  return Object.entries(condition)
+    .map(([key, want]) => {
+      if (want === null || typeof want !== 'object') return `${key} is ${want}`
+      if (Array.isArray(want.$in) && want.$in.length) return `${key} is ${either(want.$in)}`
+      if ('$ne' in want && Object.keys(want).length === 1) return `${key} is not ${want.$ne}`
+      return `${key} is ${JSON.stringify(want)}`
+    })
+    .join(' and ')
 }
 
 /**
@@ -107,6 +128,28 @@ function varLines(vars) {
 
 /** A list of names, cut short past ten. */
 const listed = (names) => names.slice(0, 10).join(', ') + (names.length > 10 ? ', …' : '')
+
+/**
+ * What a type that holds other sections says of them, in the foundation's words: what they are, how
+ * many, and of which types. Its layouts are the section's own `grid:` key, written in its frontmatter
+ * like `type`, the first when it names none (the component-metadata reference, § children), so they
+ * are listed with its settings (`gridSetting`). How a section is placed inside another is each tool's
+ * to say: a file is nested from its page's `page.yml`, and a tool takes the section it goes inside.
+ */
+function childrenLine(children) {
+  if (!children || typeof children !== 'object') return null
+  const count = children.min != null || children.max != null ? ` ${children.min ?? 0}–${children.max ?? 'any'}` : ''
+  const types = Array.isArray(children.types) && children.types.length ? `of the types ${children.types.join(', ')}` : 'of any type'
+  const what = [words(children.label), words(children.hint)].filter(Boolean).join(' — ')
+  return `  sections it holds inside it${count}, ${types}${what ? `: ${what}` : ''}`
+}
+
+/** The layouts a type offers the sections inside it, as the setting a section writes: `grid`. */
+function gridSetting(children) {
+  const offered = (Array.isArray(children?.grid) ? children.grid : []).map((g) => (g && typeof g === 'object' ? g.value : g))
+  if (offered.length === 0) return null
+  return `    - grid: ${offered.join(' | ')} (default ${JSON.stringify(offered[0])}), how the sections inside it are laid out`
+}
 
 /**
  * A section type's data keys, each with how a section fills it, read from the normalized schema
@@ -205,12 +248,15 @@ export function vocabularyText({ ref, schema, info = null }) {
     const family = declaredFamily ? resolveFamily({ family: declaredFamily }).id : null
     if (family) families.add(family)
     lines.push(`  ${words(t.description) || '(no description)'}${declaredFamily ? ` [family: ${family ?? declaredFamily}]` : ''}`)
+    const holds = childrenLine(t.children)
+    if (holds) lines.push(holds)
     const { declared, elements } = describeContent(t)
     if (declared) {
       lines.push('  content it reads:')
       lines.push(...contentLines(elements))
     }
-    const settings = settingLines(t.params)
+    const grid = gridSetting(t.children)
+    const settings = [...(grid ? [grid] : []), ...settingLines(t.params)]
     if (settings.length) {
       lines.push('  settings (frontmatter):')
       lines.push(...settings)
