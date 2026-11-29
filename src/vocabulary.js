@@ -9,6 +9,7 @@
  */
 
 import { describeContent } from '@uniweb/schemas/content'
+import { normalizeFoundationSchema } from '@uniweb/schemas/foundation'
 
 const KIND_WORDS = {
   heading: 'heading',
@@ -47,27 +48,51 @@ function settingLines(params) {
   return lines
 }
 
+/** A list of names, cut short past ten. */
+const listed = (names) => names.slice(0, 10).join(', ') + (names.length > 10 ? ', …' : '')
+
 /**
- * A section type's data keys, as an agent writes them. A key that takes a standard or registered type
- * is filled by a query's records or by a block in the section; one with an inline field map is a block
- * of the section's own, and when every field is a string with a default, it is the words the type
- * draws, which a section may write in its own language.
+ * A section type's data keys, each with how a section fills it, read from the normalized schema
+ * (`@uniweb/schemas/foundation`, format 3), where each key is one `kind`:
+ *   schema   records of a data type: a query's, or a ```yaml:<key> block of the section's own;
+ *   fields   an inline field map, written as a ```yaml:<key> block. When every field is a string
+ *            with a default, it is the words the type draws, and a block gives a section its own;
+ *   form     an editor form, which a file writes as a ```yaml:<key> block of its fields;
+ *   concept  prose the author writes in a ```md:<key> block;
+ *   untyped  records a query gives it, of no set type, such as an external API's.
  */
 function dataLines(data) {
   if (!data || typeof data !== 'object') return []
   const lines = []
   for (const [key, d] of Object.entries(data)) {
-    const ref = typeof d === 'string' ? d : typeof d?.schema === 'string' ? d.schema : null
-    if (ref) {
-      lines.push(`    - ${key}: ${ref}${d?.single ? ', one record' : ''}`)
-      continue
+    const block = `a \`\`\`yaml:${key} block`
+    switch (d?.kind) {
+      case 'schema':
+        lines.push(`    - ${key}: ${d.single ? 'one ' : ''}${d.schema} record${d.single ? '' : 's'}, from a query or ${block}`)
+        break
+      case 'fields': {
+        const fields = Object.entries(d.fields ?? {}).filter(([, f]) => f && typeof f === 'object')
+        const names = fields.map(([name]) => name)
+        const words = fields.length > 0 && fields.every(([, f]) => f.type === 'string' && typeof f.default === 'string')
+        lines.push(
+          words
+            ? `    - ${key}: the words it draws, each with a default (${listed(names)}); ${block} gives a section words of its own`
+            : `    - ${key}: ${block}${names.length ? ` (${listed(names)})` : ''}`,
+        )
+        break
+      }
+      case 'form': {
+        const ids = (Array.isArray(d.fields) ? d.fields : []).map((f) => f?.id ?? f?.name).filter((id) => typeof id === 'string')
+        lines.push(`    - ${key}: ${block}, filled as a form${ids.length ? ` (${listed(ids)})` : ''}`)
+        break
+      }
+      case 'concept':
+        lines.push(`    - ${key}: prose in a \`\`\`md:${key} block`)
+        break
+      case 'untyped':
+        lines.push(`    - ${key}: records a query gives it, of no set type`)
+        break
     }
-    if (!d || typeof d !== 'object') continue
-    const fields = Object.entries(d).filter(([, f]) => f && typeof f === 'object')
-    const words = fields.length > 0 && fields.every(([, f]) => f.type === 'string' && typeof f.default === 'string')
-    const names = fields.map(([name]) => name)
-    const listed = names.slice(0, 10).join(', ') + (names.length > 10 ? ', …' : '')
-    lines.push(words ? `    - ${key}: the words it draws, each with a default (${listed})` : `    - ${key}: a block of its own (${listed})`)
   }
   return lines
 }
@@ -93,14 +118,19 @@ Entry text.`
  *
  * @param {object} options
  * @param {string} options.ref - the foundation, as a site names it (`@acme/marketing@1.2.0`)
- * @param {object} options.schema - its section types: name → schema entry (or `meta.js`)
+ * @param {object} options.schema - its section types: name → schema entry, in any of its spellings
+ *   (each type's `meta.js`, the build's `schema.json` or the registered one), read through the
+ *   normalizer registration uses, so each reads the same
  * @param {object} [options.info] - its own description, if any
  * @returns {string}
  */
 export function vocabularyText({ ref, schema, info = null }) {
-  if (!schema || typeof schema !== 'object') return `No vocabulary is recorded for ${ref}.`
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return `No vocabulary is recorded for ${ref}.`
+  // The scope a short `@/x` ref names, the foundation's own (`@acme/marketing@1.2.0` → `@acme`).
+  const scope = /^(@[a-z0-9][a-z0-9._-]*)\//i.exec(String(ref ?? ''))?.[1]
+  const normalized = normalizeFoundationSchema(schema, { scope, strict: false })
   const lines = [`Foundation ${ref}${info?.description ? ` — ${info.description}` : ''}`, '']
-  for (const [name, t] of Object.entries(schema)) {
+  for (const [name, t] of Object.entries(normalized)) {
     // A schema's own blocks (`_self`, the data schemas it registers) are no section type.
     if (name.startsWith('_') || name === 'dataSchemas' || !t || typeof t !== 'object') continue
     const role = t.area
@@ -123,7 +153,7 @@ export function vocabularyText({ ref, schema, info = null }) {
     if (t.presets && typeof t.presets === 'object') lines.push(`  presets: ${Object.keys(t.presets).join(', ')}`)
     const data = dataLines(t.data)
     if (data.length) {
-      lines.push('  data it reads, by key: records a query gives it, or a block written in the section as ```yaml:<key>')
+      lines.push('  data it reads, by key:')
       lines.push(...data)
     }
     lines.push('')

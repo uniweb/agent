@@ -114,33 +114,53 @@ describe('agentTools', () => {
 
 describe("the vocabulary's data keys", async () => {
   const { vocabularyText } = await import('../src/vocabulary.js')
-  const schema = {
+  const { normalizeFoundationSchema } = await import('@uniweb/schemas/foundation')
+  // One type, as its meta.js writes it: each kind of data key a type can declare.
+  const asWritten = {
     dataSchemas: { '@acme/note': {} },
     Article: {
       description: 'One article in full',
       data: {
         article: { schema: '@std/article', single: true },
         authors: '@std/person',
+        team: '@/member',
         labels: { by: { type: 'string', default: 'By {author}' }, read: { type: 'string', default: 'Read' } },
         hours: { timezone: { type: 'string' }, week: { type: 'object', many: true } },
+        signup: { fields: [{ id: 'email', type: 'text' }] },
+        'md:faq': 'Questions and answers',
+        feed: null,
       },
     },
   }
-  const text = vocabularyText({ ref: '@acme/site@1.0.0', schema })
+  const ref = '@acme/site@1.0.0'
+  const text = vocabularyText({ ref, schema: asWritten })
+  // The same type as registration stores it (format 3), which is what the backend serves an agent.
+  const registered = normalizeFoundationSchema(asWritten, { scope: '@acme', strict: false })
+
+  it("reads the registered schema as it reads the type's own meta.js", () => {
+    expect(registered.Article.data.labels).toMatchObject({ kind: 'fields' })
+    expect(vocabularyText({ ref, schema: registered })).toBe(text)
+  })
 
   it('lists no section type for the data schemas a foundation registers', () => {
     expect(text).not.toMatch(/## dataSchemas/)
   })
 
-  it('says a key of a type takes records or a block, and one of them, one record', () => {
-    expect(text).toMatch(/data it reads, by key: records a query gives it, or a block written in the section as ```yaml:<key>/)
-    expect(text).toMatch(/- article: @std\/article, one record/)
-    expect(text).toMatch(/- authors: @std\/person\n/)
+  it("says a key of a data type takes that type's records, from a query or a block", () => {
+    expect(text).toMatch(/- article: one @std\/article record, from a query or a ```yaml:article block/)
+    expect(text).toMatch(/- authors: @std\/person records, from a query or a ```yaml:authors block/)
+    expect(text).toMatch(/- team: @acme\/member records/)
   })
 
-  it("says a block of the section's own words is its words, each with a default", () => {
-    expect(text).toMatch(/- labels: the words it draws, each with a default \(by, read\)/)
-    expect(text).toMatch(/- hours: a block of its own \(timezone, week\)/)
-    expect(text).not.toMatch(/\(\?\)/)
+  it("says the words a type draws are its words, each with a default, and a block of fields is a block", () => {
+    expect(text).toMatch(/- labels: the words it draws, each with a default \(by, read\); a ```yaml:labels block gives a section words of its own/)
+    expect(text).toMatch(/- hours: a ```yaml:hours block \(timezone, week\)/)
+  })
+
+  it('says how a form, a concept block and a key of no set type are written', () => {
+    expect(text).toMatch(/- signup: a ```yaml:signup block, filled as a form \(email\)/)
+    expect(text).toMatch(/- faq: prose in a ```md:faq block/)
+    expect(text).toMatch(/- feed: records a query gives it, of no set type/)
+    expect(text).not.toMatch(/\(fields\)|\(\)/)
   })
 })
