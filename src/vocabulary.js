@@ -11,7 +11,6 @@
 import { describeContent } from '@uniweb/schemas/content'
 import { normalizeFoundationSchema } from '@uniweb/schemas/foundation'
 import { getFamily, resolveFamily } from '@uniweb/schemas/families'
-import { getLook } from '@uniweb/schemas/looks'
 
 const KIND_WORDS = {
   heading: 'heading',
@@ -39,120 +38,62 @@ function contentLines(elements, indent = '    ') {
   return lines
 }
 
-/** A param's values as a section writes them, or null when it offers no list. */
-const valuesOf = (d) => (Array.isArray(d?.options) ? d.options.map((o) => String(o && typeof o === 'object' ? o.value : o)) : null)
+/**
+ * An option as the foundation wrote it: its value, then its label where the label says more than the
+ * value. The normalizer labels a bare option with its own value (`'over'` → `{ value: 'over', label:
+ * 'over' }`), which says nothing more.
+ */
+function optionWords(option) {
+  if (!option || typeof option !== 'object') return { value: String(option), label: '' }
+  const value = String(option.value)
+  const label = typeof option.label === 'string' ? option.label.trim() : ''
+  return { value, label: label && label.toLowerCase() !== value.toLowerCase() ? label : '' }
+}
 
 /**
- * A type's settings. A setting is marked by the standard VALUES it offers, never by its name, since
- * the names are common words a foundation may use with meanings of its own (a hero's
- * `layout: media-right | media-left`, a contact card's `layout: card | sidebar`): `[standard: over,
- * beside]` names the values of its family's setting of that name that it has, and a setting with
- * none of them is not marked. Each mark is recorded in `marked` (family → setting → values), so the
- * text says what those values mean and nothing about values the foundation doesn't offer.
+ * A type's settings, in the foundation's own words: each one's values, a value's label where the
+ * foundation wrote one, and its default. An agent composes with the foundation it reads (the ones it
+ * may choose from when it starts a site, then the site's own), so nothing here is said in words
+ * other than the foundation's: no setting is marked as following a standard, and no standard's words
+ * stand in for ones the foundation left out [Diego, 2026-11-29].
  */
-function settingLines(params, family, marked) {
-  const standard = new Map((getFamily(family)?.settings ?? []).map((s) => [s.name, s]))
+function settingLines(params) {
   const lines = []
   for (const [name, d] of Object.entries(params ?? {})) {
-    const values = valuesOf(d)
-    const options = values ? values.join(' | ') : d?.type ?? ''
+    const options = Array.isArray(d?.options)
+      ? d.options
+          .map(optionWords)
+          .map(({ value, label }) => (label ? `${value} (${label})` : value))
+          .join(' | ')
+      : d?.type ?? ''
     const fallback = d?.default != null ? ` (default ${JSON.stringify(d.default)})` : ''
-    const setting = standard.get(name)
-    const shared = setting && values ? values.filter((v) => setting.options.some((o) => o.value === v)) : []
-    if (shared.length) {
-      const bySetting = marked.get(family) ?? new Map()
-      bySetting.set(name, new Set([...(bySetting.get(name) ?? []), ...shared]))
-      marked.set(family, bySetting)
-    }
-    lines.push(`    - ${name}: ${options}${fallback}${shared.length ? ` [standard: ${shared.join(', ')}]` : ''}`)
+    lines.push(`    - ${name}: ${options}${fallback}`)
   }
   return lines
-}
-
-/** What each shared setting means, as the families' settings define it (a test holds that it names each one). */
-const SETTING_MEANINGS = {
-  side: 'where the picture sits, beside the words',
-  columns: 'how many across',
-  align: 'how the words are aligned',
-  picture: "a picture's shape",
-}
-
-const lowerFirst = (s) => s.charAt(0).toLowerCase() + s.slice(1)
-
-/**
- * What the standard values a foundation's types offer mean, family by family: each family's
- * definition, then the values its types are marked with, each with its label, so an agent learns
- * the meaning of what this foundation has and nothing of what it lacks.
- */
-function familyLines(families, marked) {
-  const lines = []
-  for (const id of families) {
-    const family = getFamily(id)
-    const used = marked.get(id) ?? new Map()
-    const parts = []
-    for (const setting of family.settings) {
-      const values = used.get(setting.name)
-      if (!values?.size) continue
-      const named = setting.options.filter((o) => values.has(o.value)).map((o) => `${o.value} = ${lowerFirst(o.label)}`)
-      const meaning = setting.name === 'layout' ? 'its arrangement' : SETTING_MEANINGS[setting.name] ?? lowerFirst(setting.label)
-      parts.push(`${setting.name}, ${meaning}: ${named.join('; ')}`)
-    }
-    lines.push(`- ${id}: ${family.definition}${parts.length ? `. Standard values here: ${parts.join('. ')}` : ''}`)
-  }
-  return lines
-}
-
-const isNumber = (v) => typeof v === 'number' ? Number.isFinite(v) : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))
-
-/**
- * Whether a foundation's declaration of a variable with a standard look's name is that look: a number
- * its sizes are multiplied by, with 1 its own design. Its default, when it gives one, is 1, and each
- * option it offers is a number. A variable of that name declared otherwise (`space: { default:
- * '4rem' }`) is the foundation's own, and its steps would be wrong values for it.
- */
-function fitsLook(d) {
-  if (d.default !== undefined && d.default !== null && !(isNumber(d.default) && Number(d.default) === 1)) return false
-  if (Array.isArray(d.options) && !d.options.every((o) => isNumber(o && typeof o === 'object' ? o.value : o))) return false
-  return true
 }
 
 /**
  * A foundation's variables, which a site sets in `theme.yml` under `vars:`, each in the foundation's
- * own words: its description, its options and their labels, its default. A variable declared as a
- * standard look (`fitsLook`) is marked `[standard look]`, and the standard fills in only what it
- * leaves out: a label for a step it leaves unlabeled, its steps when it declares none, its
- * description when it gives none. The rest are as valid, and carry no mark.
+ * own words: its description, its options and their labels, its default.
  */
 function varLines(vars) {
   const lines = []
-  let marked = false
   for (const [name, declared] of Object.entries(vars && typeof vars === 'object' ? vars : {})) {
     const d = declared && typeof declared === 'object' ? declared : { default: declared }
-    const look = getLook(name)
-    const standard = look && fitsLook(d) ? look : null
-    const standardLabel = (value) => standard?.options.find((o) => Number(o.value) === Number(value))?.label
     let steps = ''
     if (Array.isArray(d.options) && d.options.length) {
-      const named = d.options.map((o) => {
-        const value = o && typeof o === 'object' ? o.value : o
-        return { value, label: (o && typeof o === 'object' && o.label) || standardLabel(value) }
-      })
+      const named = d.options.map(optionWords)
       steps = named.some((o) => o.label)
-        ? named.map((o) => (o.label ? `${o.value} ${o.label}` : String(o.value))).join(' · ')
-        : named.map((o) => String(o.value)).join(' | ')
-    } else if (standard) {
-      steps = standard.options.map((o) => `${o.value} ${o.label}`).join(' · ')
+        ? named.map((o) => (o.label ? `${o.value} ${o.label}` : o.value)).join(' · ')
+        : named.map((o) => o.value).join(' | ')
     } else if (typeof d.type === 'string') {
       steps = d.type
     }
-    const own = typeof d.description === 'string' && d.description.trim() ? d.description.trim() : ''
-    const description = own || (standard ? lowerFirst(standard.description) : '')
-    const fallback = d.default != null && d.default !== '' ? ` (default ${d.default})` : standard ? ' (default 1)' : ''
-    if (standard) marked = true
-    const body = `${[description, steps].filter(Boolean).join('; ')}${fallback}${standard ? ' [standard look]' : ''}`.trim()
-    lines.push(`- ${name}: ${body}`)
+    const description = typeof d.description === 'string' ? d.description.trim() : ''
+    const fallback = d.default != null && d.default !== '' ? ` (default ${d.default})` : ''
+    lines.push(`- ${name}: ${`${[description, steps].filter(Boolean).join('; ')}${fallback}`.trim()}`)
   }
-  return { lines, marked }
+  return lines
 }
 
 /** A list of names, cut short past ten. */
@@ -238,7 +179,6 @@ export function vocabularyText({ ref, schema, info = null }) {
   const normalized = normalizeFoundationSchema(schema, { scope, strict: false })
   const lines = [`Foundation ${ref}${info?.description ? ` — ${info.description}` : ''}`, '']
   const families = new Set()
-  const marked = new Map()
   for (const [name, t] of Object.entries(normalized)) {
     // A schema's own blocks (`_self`, the data schemas it registers) are no section type.
     if (name.startsWith('_') || name === 'dataSchemas' || !t || typeof t !== 'object') continue
@@ -248,16 +188,19 @@ export function vocabularyText({ ref, schema, info = null }) {
         ? ' (an inset: placed inside a section as ![alt](@Name), not a section of its own)'
         : ''
     lines.push(`## ${name}${role}`)
-    // Its family as an editor resolves it: the one `meta.js` declares, else the one its name is.
-    const family = resolveFamily({ name, family: t.family }).id
+    // Its family only where its `meta.js` declares one: a family read off the type's name would be
+    // words the foundation never wrote. `resolveFamily` is given no name, so it only finds the
+    // declared one; an unknown family is shown as written, with no definition.
+    const declaredFamily = typeof t.family === 'string' && t.family.trim() ? t.family.trim() : null
+    const family = declaredFamily ? resolveFamily({ family: declaredFamily }).id : null
     if (family) families.add(family)
-    lines.push(`  ${t.description ?? '(no description)'}${family ? ` [family: ${family}]` : ''}`)
+    lines.push(`  ${t.description ?? '(no description)'}${declaredFamily ? ` [family: ${family ?? declaredFamily}]` : ''}`)
     const { declared, elements } = describeContent(t)
     if (declared) {
       lines.push('  content it reads:')
       lines.push(...contentLines(elements))
     }
-    const settings = settingLines(t.params, family, marked)
+    const settings = settingLines(t.params)
     if (settings.length) {
       lines.push('  settings (frontmatter):')
       lines.push(...settings)
@@ -271,22 +214,15 @@ export function vocabularyText({ ref, schema, info = null }) {
     lines.push('')
   }
   if (families.size) {
-    lines.push(
-      'What each family is, and what the standard values its types offer here mean, the same in each ' +
-        "foundation that offers them (a value beside them is the type's own):",
-    )
-    lines.push(...familyLines(families, marked))
+    // The families its types declare: a word the foundation chose, and what the word means.
+    lines.push('What each family its types declare is:')
+    for (const id of families) lines.push(`- ${id}: ${getFamily(id).definition}`)
     lines.push('')
   }
   const vars = varLines(normalized._self?.vars)
-  if (vars.lines.length) {
-    lines.push(
-      "Its variables, which a site sets in its theme.yml under vars" +
-        (vars.marked
-          ? ' (one marked [standard look] is a number its sizes are multiplied by, 1 its own design, and means the same in each foundation that declares it so):'
-          : ':'),
-    )
-    lines.push(...vars.lines)
+  if (vars.length) {
+    lines.push('Its variables, which a site sets in its theme.yml under vars:')
+    lines.push(...vars)
     lines.push('')
   }
   lines.push(SECTION_PRIMER)
