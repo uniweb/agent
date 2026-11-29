@@ -10,6 +10,8 @@
 
 import { describeContent } from '@uniweb/schemas/content'
 import { normalizeFoundationSchema } from '@uniweb/schemas/foundation'
+import { getFamily, resolveFamily } from '@uniweb/schemas/families'
+import { getLook } from '@uniweb/schemas/looks'
 
 const KIND_WORDS = {
   heading: 'heading',
@@ -37,13 +39,38 @@ function contentLines(elements, indent = '    ') {
   return lines
 }
 
-function settingLines(params) {
+/** A type's settings, each marked `[standard]` where its family names a setting of that name. */
+function settingLines(params, family) {
+  const standard = new Set((getFamily(family)?.settings ?? []).map((s) => s.name))
   const lines = []
   for (const [name, d] of Object.entries(params ?? {})) {
     const options = Array.isArray(d?.options)
       ? d.options.map((o) => (o && typeof o === 'object' ? o.value : o)).join(' | ')
       : d?.type ?? ''
-    lines.push(`    - ${name}: ${options}${d?.default != null ? ` (default ${JSON.stringify(d.default)})` : ''}`)
+    const fallback = d?.default != null ? ` (default ${JSON.stringify(d.default)})` : ''
+    lines.push(`    - ${name}: ${options}${fallback}${standard.has(name) ? ' [standard]' : ''}`)
+  }
+  return lines
+}
+
+/**
+ * What a standard setting means, said once, as the families' settings define them
+ * (`@uniweb/schemas/families` SETTINGS; a test holds that it names each one).
+ */
+const STANDARD_SETTINGS =
+  'A setting marked [standard] means the same in every foundation: layout is the arrangement, side where ' +
+  'the picture sits beside the words, columns how many across, align how the words are aligned, and picture ' +
+  "a picture's shape. Among layout's values, beside is the picture beside the words, stacked one above the " +
+  'other, centred, and over the words over the picture.'
+
+/** The standard look variables a foundation declares (`@uniweb/schemas/looks`), each with its steps. */
+function lookLines(vars) {
+  const lines = []
+  for (const name of Object.keys(vars && typeof vars === 'object' ? vars : {})) {
+    const look = getLook(name)
+    if (!look) continue
+    const steps = look.options.map((o) => `${o.value} ${o.label}`).join(' · ')
+    lines.push(`- ${name}: ${look.description.toLowerCase()}; ${steps} (default ${look.default})`)
   }
   return lines
 }
@@ -130,6 +157,8 @@ export function vocabularyText({ ref, schema, info = null }) {
   const scope = /^(@[a-z0-9][a-z0-9._-]*)\//i.exec(String(ref ?? ''))?.[1]
   const normalized = normalizeFoundationSchema(schema, { scope, strict: false })
   const lines = [`Foundation ${ref}${info?.description ? ` — ${info.description}` : ''}`, '']
+  const families = new Set()
+  let standard = false
   for (const [name, t] of Object.entries(normalized)) {
     // A schema's own blocks (`_self`, the data schemas it registers) are no section type.
     if (name.startsWith('_') || name === 'dataSchemas' || !t || typeof t !== 'object') continue
@@ -139,13 +168,17 @@ export function vocabularyText({ ref, schema, info = null }) {
         ? ' (an inset: placed inside a section as ![alt](@Name), not a section of its own)'
         : ''
     lines.push(`## ${name}${role}`)
-    lines.push(`  ${t.description ?? '(no description)'}${t.family ? ` [family: ${t.family}]` : ''}`)
+    // Its family as an editor resolves it: the one `meta.js` declares, else the one its name is.
+    const family = resolveFamily({ name, family: t.family }).id
+    if (family) families.add(family)
+    lines.push(`  ${t.description ?? '(no description)'}${family ? ` [family: ${family}]` : ''}`)
     const { declared, elements } = describeContent(t)
     if (declared) {
       lines.push('  content it reads:')
       lines.push(...contentLines(elements))
     }
-    const settings = settingLines(t.params)
+    const settings = settingLines(t.params, family)
+    if (settings.some((line) => line.endsWith(' [standard]'))) standard = true
     if (settings.length) {
       lines.push('  settings (frontmatter):')
       lines.push(...settings)
@@ -156,6 +189,18 @@ export function vocabularyText({ ref, schema, info = null }) {
       lines.push('  data it reads, by key:')
       lines.push(...data)
     }
+    lines.push('')
+  }
+  if (families.size) {
+    lines.push('What each family is, the same in every foundation:')
+    for (const id of families) lines.push(`- ${id}: ${getFamily(id).definition}`)
+    if (standard) lines.push(STANDARD_SETTINGS)
+    lines.push('')
+  }
+  const looks = lookLines(normalized._self?.vars)
+  if (looks.length) {
+    lines.push("Its look, set in the site's theme.yml under vars:, the same in every foundation that declares it:")
+    lines.push(...looks)
     lines.push('')
   }
   lines.push(SECTION_PRIMER)
