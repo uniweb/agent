@@ -486,7 +486,7 @@ export function writingTools(ctx) {
       run: async () => {
         const body = await client.templates()
         const cards = Array.isArray(body?.templates) ? body.templates : Array.isArray(body) ? body : []
-        if (!cards.length) return 'No templates are offered to the person, so there is no look to start from.'
+        if (!cards.length) return 'No templates are offered to the person, so create_site has no template whose look it can give a new site.'
         const byFoundation = new Map()
         for (const c of cards) {
           const key = c.foundation ?? '(no foundation)'

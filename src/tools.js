@@ -190,7 +190,7 @@ export function agentTools({ client, project = false }) {
         const all = await sites({ fresh: true })
         const session = await client.session()
         const where = session?.workspace?.handle ?? session?.workspace?.name ?? 'the personal workspace'
-        if (!all.length) return `No sites in ${where} yet.${project ? '' : ' list_looks shows the looks a new one can start from.'}`
+        if (!all.length) return `No sites in ${where} yet.${project ? '' : ' list_looks shows the templates the person may use, whose look create_site can give a new site.'}`
         const lines = all.map((s) => {
           const live = s.deployment?.status === 'published'
           const address = s.deployment?.visitor_url ?? s.deployment?.published_url ?? null

@@ -177,7 +177,7 @@ export function agentClient({ origin, openSession, fetch: doFetch = globalThis.f
      * update, delete and move names the version it read (`if_unmodified_since`).
      */
     write: (site, body) => call(`/agent/sites/${enc(site)}/content/items`, { method: 'POST', body }),
-    /** The templates the person may clone: the looks a site can start from. */
+    /** The templates the person may clone, whose look a new site can take. */
     templates: () => call('/agent/templates'),
     /** A new site wearing a template's look and nothing else: `{ template_uuid, name?, languages?, default_language? }`. */
     siteFromLook: (body) => call('/agent/sites/from-look', { method: 'POST', body }),
