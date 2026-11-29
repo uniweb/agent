@@ -32,6 +32,12 @@ A section that can't be read is refused with a `SectionError` whose message says
 instead. Examples: no frontmatter, no `type:`, a type the foundation doesn't have (pass
 `{ types }`), or YAML that doesn't parse.
 
+A picture's identity isn't written in the Markdown: it belongs to the address beside it. Pass
+`{ assets }`, the host's asset pattern as the site's `config.assets` gives it (`{ url }`, with
+`{id}` and `{ext}`). A picture whose address it names then reads back with that asset's identity,
+and so do a video's poster and a document's preview. Without it, only the addresses of a
+backend that serves its assets itself are known.
+
 ## What a section type reads
 
 ```js

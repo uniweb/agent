@@ -107,6 +107,45 @@ describe('writeSection', () => {
     expect(attrs).not.toHaveProperty('assetId')
   })
 
+  describe("through the host's pattern", () => {
+    const at = (id, ext) => `https://media.example.com/assets/${id}/base.${ext}`
+    const assets = { url: at('{id}', '{ext}') }
+
+    it("names an asset in each slot: the picture, a video's poster, a document's preview", () => {
+      const [a, b, c] = ['a', 'b', 'f'].map((x) => x.repeat(64))
+      const md =
+        `---\ntype: Hero\n---\n\n![Tour](${at(a, 'mp4')}){role=video poster="${at(b, 'jpg')}"}\n\n` +
+        `![Report](${at(c, 'pdf')}){role=pdf preview="${at(b, 'jpg')}"}\n\n![Old](/static/asset/dist/${a}/base.webp)\n`
+      const [video, pdf, old] = readSection(md, { assets }).section.content.content.map((n) => n.attrs)
+      expect(video).toMatchObject({ assetId: a, assetExt: 'mp4', posterAssetId: b, posterAssetExt: 'jpg' })
+      expect(pdf).toMatchObject({ assetId: c, assetExt: 'pdf', previewAssetId: b, previewAssetExt: 'jpg' })
+      // The host's pattern says where its assets are, so another layout names none.
+      expect(old).not.toHaveProperty('assetId')
+    })
+
+    it('reads a root-relative pattern on any origin, and gives the address as the host serves it', () => {
+      const sha = '9'.repeat(64)
+      const md = `---\ntype: Hero\n---\n\n![A](http://localhost:8080/files/${sha}/base.webp?v=2)\n`
+      const attrs = readSection(md, { assets: { url: '/files/{id}/base.{ext}' } }).section.content.content[0].attrs
+      expect(attrs).toMatchObject({ src: `/files/${sha}/base.webp`, assetId: sha, assetExt: 'webp' })
+    })
+
+    it("reads back a stored video whole, its poster's identity included", () => {
+      const [a, b] = ['3', '4'].map((x) => x.repeat(64))
+      const attrs = { src: at(a, 'mp4'), caption: null, alt: 'Tour', role: 'video', poster: at(b, 'jpg'), assetId: a, assetExt: 'mp4', posterAssetId: b, posterAssetExt: 'jpg' }
+      const section = { type: 'Hero', content: { type: 'doc', content: [{ type: 'image', attrs }] } }
+      const md = writeSection(section)
+      expect(md).not.toMatch(/assetid/i)
+      expect(readSection(md, { assets }).section).toEqual(section)
+    })
+  })
+
+  it('gives a poster its identity too when the caller holds no pattern', () => {
+    const [a, b] = ['1', '2'].map((x) => x.repeat(64))
+    const md = `---\ntype: Hero\n---\n\n![Tour](/static/asset/dist/${a}/base.mp4){role=video poster=/static/asset/dist/${b}/base.jpg}\n`
+    expect(readSection(md).section.content.content[0].attrs).toMatchObject({ assetId: a, posterAssetId: b, posterAssetExt: 'jpg' })
+  })
+
   it('puts a param named like a frontmatter key under `props:`, so it reads back', () => {
     const section = { type: 'Card', params: { hidden: 'not a draft flag', size: 'lg' }, content: { type: 'doc', content: [] } }
     const md = writeSection(section)

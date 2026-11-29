@@ -19,28 +19,70 @@ import yaml from 'js-yaml'
 import { markdownToProseMirror } from '@uniweb/content-reader'
 import { serializeSection } from '@uniweb/content-writer'
 import { isSectionKey } from '@uniweb/schemas/section'
+import { ASSET_SLOTS, resolveAssetUrl } from '@uniweb/semantic-parser'
 
-// An uploaded asset's address: `/static/asset/dist/<sha-256>/<file>.<ext>`, root-relative or whole.
-const ASSET = /\/static\/asset\/dist\/([0-9a-f]{64})\/[^/?#]+\.([a-z0-9]+)(?:[?#].*)?$/i
+// ⚠️ For a caller that holds no pattern of its host's: an upload's address on a deployment that
+// serves its assets itself, `/static/asset/dist/<sha-256>/<file>.<ext>`, root-relative or whole. A
+// host that serves them elsewhere states where in its pattern, which a caller passes as `assets`.
+const SERVED_BY_THE_BACKEND = /\/static\/asset\/dist\/([0-9a-f]{64})\/[^/?#]+\.([a-z0-9]+)(?:[?#].*)?$/i
+
+const extensionOf = (address) => /\.([a-z0-9]+)(?:[?#].*)?$/i.exec(address)?.[1]?.toLowerCase()
 
 /**
- * A document's pictures, each whose address is an uploaded asset's given that asset's identity,
- * and its address taken back to the asset's path. A picture's identity is never in the Markdown
- * (content-writer prints none, and content-reader reads none), since it belongs to the address it
- * stood beside: a picture kept gets its identity back from its address, and one whose address an
- * agent changed gets the new address's, or none. Mutates.
+ * How an address names an uploaded asset, as `{ id, ext, address }`, the address being the one the
+ * host serves the asset at; `null` for an address that names none.
+ *
+ * With the host's pattern (`assets.url`, with `{id}` and `{ext}`, the one the parser turns an
+ * identity into an address with), the pattern is read backwards. A root-relative pattern also matches
+ * its path on any origin, and the address it gives is the pattern's. Without one, only an upload's
+ * address on a deployment that serves its assets itself is known.
  */
-function withAssetIdentity(node) {
-  if (!node || typeof node !== 'object') return node
-  if (node.type === 'image' && typeof node.attrs?.src === 'string') {
-    const m = ASSET.exec(node.attrs.src)
-    if (m) {
-      node.attrs.src = node.attrs.src.slice(node.attrs.src.indexOf('/static/asset/dist/'))
-      node.attrs.assetId = m[1]
-      node.attrs.assetExt = m[2].toLowerCase()
+function assetReader(assets) {
+  const pattern = typeof assets?.url === 'string' && assets.url.includes('{id}') ? assets.url : null
+  if (!pattern) {
+    return (address) => {
+      const m = SERVED_BY_THE_BACKEND.exec(address)
+      return m ? { id: m[1], ext: m[2].toLowerCase(), address: address.slice(address.indexOf('/static/asset/dist/')) } : null
     }
   }
-  if (Array.isArray(node.content)) for (const child of node.content) withAssetIdentity(child)
+  const names = []
+  const source = pattern.replace(/\{(id|ext)\}|[.*+?^${}()|[\]\\]/g, (match, name) => {
+    if (!name) return `\\${match}`
+    names.push(name)
+    return name === 'id' ? '([^/?#]+)' : '([a-z0-9]+)'
+  })
+  const origin = pattern.startsWith('/') ? '(?:[a-z][a-z0-9+.-]*:\\/\\/[^/?#]+)?' : ''
+  const re = new RegExp(`^${origin}${source}(?:[?#].*)?$`, 'i')
+  return (address) => {
+    const m = re.exec(address)
+    if (!m) return null
+    const found = Object.fromEntries(names.map((name, i) => [name, m[i + 1]]))
+    const ext = found.ext?.toLowerCase() ?? extensionOf(address)
+    return { id: found.id, ext, address: resolveAssetUrl(found.id, ext, pattern) || address }
+  }
+}
+
+/**
+ * A document's pictures, each address of them that names an uploaded asset given that asset's
+ * identity, in each of the parser's slots (`ASSET_SLOTS`: the picture, a video's poster, a
+ * document's preview), and the address made the host's. A picture's identity is never in the
+ * Markdown (content-writer prints none, and content-reader reads none), since it belongs to the
+ * address it stood beside: a picture kept gets its identity back from its address, and one whose
+ * address an agent changed gets the new address's, or none. Mutates.
+ */
+function withAssetIdentity(node, assetOf) {
+  if (!node || typeof node !== 'object') return node
+  if (node.type === 'image' && node.attrs) {
+    for (const slot of ASSET_SLOTS) {
+      const attr = slot.urls.find((name) => typeof node.attrs[name] === 'string' && node.attrs[name])
+      const asset = attr ? assetOf(node.attrs[attr]) : null
+      if (!asset) continue
+      node.attrs[attr] = asset.address
+      node.attrs[slot.id] = asset.id
+      if (asset.ext) node.attrs[slot.ext] = asset.ext
+    }
+  }
+  if (Array.isArray(node.content)) for (const child of node.content) withAssetIdentity(child, assetOf)
   return node
 }
 
@@ -102,13 +144,17 @@ export function splitFrontmatter(text) {
  * @param {string} markdown - frontmatter naming the section's `type`, then its content in Markdown
  * @param {object} [options]
  * @param {string[]} [options.types] - the foundation's section types; another type is refused
+ * @param {{ url?: string }} [options.assets] - where the host serves an uploaded asset: the
+ *   pattern core hands the parser (`config.assets`), with `{id}` and `{ext}`. A picture whose address
+ *   it names gets the asset's identity, as do a video's poster and a document's preview. Without it,
+ *   only a deployment that serves its assets itself is known (`/static/asset/dist/…`).
  * @returns {{
  *   section: { type: string, hidden?: true, stable_id?: string, params?: object, content: object },
  *   notes: string[],
  * }} `notes` says what was written and does nothing, as a site's build warns about it
  * @throws {SectionError}
  */
-export function readSection(markdown, { types = null } = {}) {
+export function readSection(markdown, { types = null, assets = null } = {}) {
   const text = String(markdown ?? '').replace(/\r\n/g, '\n')
   if (!text.trimStart().startsWith('---') || text.split('---\n').length < 3) throw new SectionError(OPENING)
   const { frontmatter, body } = splitFrontmatter(text)
@@ -156,7 +202,10 @@ export function readSection(markdown, { types = null } = {}) {
   Object.assign(params, props ?? {})
   if (fetch !== undefined) params.fetch = fetch
 
-  const content = withAssetIdentity(markdownToProseMirror(body, { onWarning: (message) => notes.push(String(message)) }))
+  const content = withAssetIdentity(
+    markdownToProseMirror(body, { onWarning: (message) => notes.push(String(message)) }),
+    assetReader(assets),
+  )
 
   const section = { type }
   const stableId = id === undefined || id === null || id === '' ? null : String(id)
