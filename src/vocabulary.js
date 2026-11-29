@@ -117,30 +117,42 @@ function fitsLook(d) {
 }
 
 /**
- * The standard look variables a foundation declares (`@uniweb/schemas/looks`), as it declares them,
- * and only where its declaration is the look (`fitsLook`). Its own declaration wins: its options and
- * their labels, its description. The standard fills in only what it leaves out: a label for a step it
- * leaves unlabeled, its steps when it declares none, its description when it gives none.
+ * A foundation's variables, which a site sets in `theme.yml` under `vars:`, each in the foundation's
+ * own words: its description, its options and their labels, its default. A variable declared as a
+ * standard look (`fitsLook`) is marked `[standard look]`, and the standard fills in only what it
+ * leaves out: a label for a step it leaves unlabeled, its steps when it declares none, its
+ * description when it gives none. The rest are as valid, and carry no mark.
  */
-function lookLines(vars) {
+function varLines(vars) {
   const lines = []
+  let marked = false
   for (const [name, declared] of Object.entries(vars && typeof vars === 'object' ? vars : {})) {
-    const look = getLook(name)
-    if (!look) continue
     const d = declared && typeof declared === 'object' ? declared : { default: declared }
-    if (!fitsLook(d)) continue
-    const standardLabel = (value) => look.options.find((o) => Number(o.value) === Number(value))?.label
-    const steps = Array.isArray(d.options) && d.options.length
-      ? d.options.map((o) => {
-          const value = o && typeof o === 'object' ? o.value : o
-          const label = (o && typeof o === 'object' && o.label) || standardLabel(value)
-          return label ? `${value} ${label}` : String(value)
-        })
-      : look.options.map((o) => `${o.value} ${o.label}`)
-    const description = typeof d.description === 'string' && d.description.trim() ? d.description.trim() : lowerFirst(look.description)
-    lines.push(`- ${name}: ${description}; ${steps.join(' · ')} (default 1)`)
+    const look = getLook(name)
+    const standard = look && fitsLook(d) ? look : null
+    const standardLabel = (value) => standard?.options.find((o) => Number(o.value) === Number(value))?.label
+    let steps = ''
+    if (Array.isArray(d.options) && d.options.length) {
+      const named = d.options.map((o) => {
+        const value = o && typeof o === 'object' ? o.value : o
+        return { value, label: (o && typeof o === 'object' && o.label) || standardLabel(value) }
+      })
+      steps = named.some((o) => o.label)
+        ? named.map((o) => (o.label ? `${o.value} ${o.label}` : String(o.value))).join(' · ')
+        : named.map((o) => String(o.value)).join(' | ')
+    } else if (standard) {
+      steps = standard.options.map((o) => `${o.value} ${o.label}`).join(' · ')
+    } else if (typeof d.type === 'string') {
+      steps = d.type
+    }
+    const own = typeof d.description === 'string' && d.description.trim() ? d.description.trim() : ''
+    const description = own || (standard ? lowerFirst(standard.description) : '')
+    const fallback = d.default != null && d.default !== '' ? ` (default ${d.default})` : standard ? ' (default 1)' : ''
+    if (standard) marked = true
+    const body = `${[description, steps].filter(Boolean).join('; ')}${fallback}${standard ? ' [standard look]' : ''}`.trim()
+    lines.push(`- ${name}: ${body}`)
   }
-  return lines
+  return { lines, marked }
 }
 
 /** A list of names, cut short past ten. */
@@ -266,10 +278,15 @@ export function vocabularyText({ ref, schema, info = null }) {
     lines.push(...familyLines(families, marked))
     lines.push('')
   }
-  const looks = lookLines(normalized._self?.vars)
-  if (looks.length) {
-    lines.push("Its look, set in the site's theme.yml under vars:, the same in every foundation that declares it:")
-    lines.push(...looks)
+  const vars = varLines(normalized._self?.vars)
+  if (vars.lines.length) {
+    lines.push(
+      "Its variables, which a site sets in its theme.yml under vars" +
+        (vars.marked
+          ? ' (one marked [standard look] is a number its sizes are multiplied by, 1 its own design, and means the same in each foundation that declares it so):'
+          : ':'),
+    )
+    lines.push(...vars.lines)
     lines.push('')
   }
   lines.push(SECTION_PRIMER)

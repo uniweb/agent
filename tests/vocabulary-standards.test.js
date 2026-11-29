@@ -16,6 +16,7 @@ const schema = {
       'type-lines': { default: '1' },
       space: { default: '4rem' },
       depth: { default: '0.5', options: ['0', '0.5', '1'] },
+      glow: { type: 'select', options: [{ value: '0', label: 'None' }, { value: '1', label: 'Full' }], default: '1', description: 'How strongly the colours glow' },
     },
   },
   Hero: {
@@ -63,12 +64,21 @@ describe('the standards a foundation may follow, in its vocabulary', () => {
     }
   })
 
-  it('lists a variable as the standard look only where it is declared as one: a number, 1 its own design', () => {
-    expect(text).toMatch(/- shape: how round the corners of cards, pictures and buttons are; 0 Square · 0\.5 Sharp · 1 Soft · 2 Round \(default 1\)/)
-    expect(text).toMatch(/- type-lines: how much room there is between lines of text; 0\.9 Tight · 1 Normal · 1\.12 Relaxed \(default 1\)/)
-    // `space` as a length and `depth` with another default are the foundation's own, and a name it
-    // doesn't share with the standard is not the standard's at all.
-    expect(text).not.toMatch(/- space:|- depth:|- corners:/)
+  it('lists every variable in its own words, and marks a standard look only where it is declared as one', () => {
+    expect(text).toMatch(/- shape: how round the corners of cards, pictures and buttons are; 0 Square · 0\.5 Sharp · 1 Soft · 2 Round \(default 1\) \[standard look\]/)
+    expect(text).toMatch(/- type-lines: how much room there is between lines of text; 0\.9 Tight · 1 Normal · 1\.12 Relaxed \(default 1\) \[standard look\]/)
+    // The foundation's own: listed in its words, with no mark, a standard name declared otherwise included.
+    expect(text).toMatch(/- glow: How strongly the colours glow; 0 None · 1 Full \(default 1\)\n/)
+    expect(text).toMatch(/- corners: \(default 0\.5\)\n/)
+    expect(text).toMatch(/- space: \(default 4rem\)\n/)
+    expect(text).toMatch(/- depth: 0 \| 0\.5 \| 1 \(default 0\.5\)\n/)
+    expect(text).toMatch(/\[standard look\] is a number its sizes are multiplied by, 1 its own design/)
+  })
+
+  it('explains no mark when no variable is a standard look', () => {
+    const own = vocabularyText({ ref: '@acme/site@1.0.0', schema: { _self: { vars: { glow: { default: '1' } } }, Banner: { description: 'A strip' } } })
+    expect(own).toMatch(/Its variables, which a site sets in its theme\.yml under vars:\n- glow: \(default 1\)/)
+    expect(own).not.toMatch(/standard look/)
   })
 
   it("gives a foundation's own declaration first: its options, their labels and its words", () => {
@@ -80,11 +90,11 @@ describe('the standards a foundation may follow, in its vocabulary', () => {
       },
     })
     // Its own label wins, the standard's names a step it leaves unlabeled, and a step of its own stays bare.
-    expect(own).toMatch(/- shape: How round the cards are; 0 Crisp · 1 Soft · 3 \(default 1\)/)
+    expect(own).toMatch(/- shape: How round the cards are; 0 Crisp · 1 Soft · 3 \(default 1\) \[standard look\]/)
   })
 
   it('says nothing of looks or families for a foundation that has neither', () => {
     const plain = vocabularyText({ ref: '@acme/site@1.0.0', schema: { Banner: { description: 'A strip' } } })
-    expect(plain).not.toMatch(/What each family is|Its look/)
+    expect(plain).not.toMatch(/What each family is|Its variables/)
   })
 })
