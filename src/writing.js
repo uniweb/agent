@@ -481,7 +481,7 @@ export function writingTools(ctx) {
     },
     {
       name: 'list_looks',
-      description: 'The looks a new site can start from: the foundations behind the templates the person may use, each with its templates and their previews.',
+      description: "The templates the person may use, by the foundation each is made with, with their previews. A template's look is its foundation, theme and extensions, which create_site gives a new site without the template's pages.",
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       run: async () => {
         const body = await client.templates()
@@ -493,7 +493,7 @@ export function writingTools(ctx) {
           if (!byFoundation.has(key)) byFoundation.set(key, [])
           byFoundation.get(key).push(c)
         }
-        const lines = ['Looks a site can start from, by foundation:']
+        const lines = ['Templates the person may use, by foundation:']
         for (const [foundation, list] of byFoundation) {
           lines.push(`- ${foundation}`)
           for (const c of list) {
@@ -508,7 +508,7 @@ export function writingTools(ctx) {
     },
     {
       name: 'look_vocabulary',
-      description: "What a look offers: its foundation's section types, and its template's pages as examples. Give a template's id or title from list_looks.",
+      description: "What a look offers: its foundation's section types, and its template's pages as examples. A template's content is invented sample content. Give a template's id or title from list_looks.",
       inputSchema: { type: 'object', properties: { look: { type: 'string', description: "A template's id or title" } }, required: ['look'], additionalProperties: false },
       run: async ({ look }) => {
         const template = await ctx.templateNamed(look)
