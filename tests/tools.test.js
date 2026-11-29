@@ -111,3 +111,36 @@ describe('agentTools', () => {
     expect((await toolsOf(gone).site_overview.run({ site: 'Maple & Rye' })).text).toMatch(/not found among what the person can reach/)
   })
 })
+
+describe("the vocabulary's data keys", async () => {
+  const { vocabularyText } = await import('../src/vocabulary.js')
+  const schema = {
+    dataSchemas: { '@acme/note': {} },
+    Article: {
+      description: 'One article in full',
+      data: {
+        article: { schema: '@std/article', single: true },
+        authors: '@std/person',
+        labels: { by: { type: 'string', default: 'By {author}' }, read: { type: 'string', default: 'Read' } },
+        hours: { timezone: { type: 'string' }, week: { type: 'object', many: true } },
+      },
+    },
+  }
+  const text = vocabularyText({ ref: '@acme/site@1.0.0', schema })
+
+  it('lists no section type for the data schemas a foundation registers', () => {
+    expect(text).not.toMatch(/## dataSchemas/)
+  })
+
+  it('says a key of a type takes records or a block, and one of them, one record', () => {
+    expect(text).toMatch(/data it reads, by key: records a query gives it, or a block written in the section as ```yaml:<key>/)
+    expect(text).toMatch(/- article: @std\/article, one record/)
+    expect(text).toMatch(/- authors: @std\/person\n/)
+  })
+
+  it("says a block of the section's own words is its words, each with a default", () => {
+    expect(text).toMatch(/- labels: the words it draws, each with a default \(by, read\)/)
+    expect(text).toMatch(/- hours: a block of its own \(timezone, week\)/)
+    expect(text).not.toMatch(/\(\?\)/)
+  })
+})

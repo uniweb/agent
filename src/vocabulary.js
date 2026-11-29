@@ -47,6 +47,31 @@ function settingLines(params) {
   return lines
 }
 
+/**
+ * A section type's data keys, as an agent writes them. A key that takes a standard or registered type
+ * is filled by a query's records or by a block in the section; one with an inline field map is a block
+ * of the section's own, and when every field is a string with a default, it is the words the type
+ * draws, which a section may write in its own language.
+ */
+function dataLines(data) {
+  if (!data || typeof data !== 'object') return []
+  const lines = []
+  for (const [key, d] of Object.entries(data)) {
+    const ref = typeof d === 'string' ? d : typeof d?.schema === 'string' ? d.schema : null
+    if (ref) {
+      lines.push(`    - ${key}: ${ref}${d?.single ? ', one record' : ''}`)
+      continue
+    }
+    if (!d || typeof d !== 'object') continue
+    const fields = Object.entries(d).filter(([, f]) => f && typeof f === 'object')
+    const words = fields.length > 0 && fields.every(([, f]) => f.type === 'string' && typeof f.default === 'string')
+    const names = fields.map(([name]) => name)
+    const listed = names.slice(0, 10).join(', ') + (names.length > 10 ? ', …' : '')
+    lines.push(words ? `    - ${key}: the words it draws, each with a default (${listed})` : `    - ${key}: a block of its own (${listed})`)
+  }
+  return lines
+}
+
 /** How a section is written, for an agent that hasn't seen one. */
 export const SECTION_PRIMER = `How a section is written: Markdown that starts with frontmatter.
 ---
@@ -76,7 +101,8 @@ export function vocabularyText({ ref, schema, info = null }) {
   if (!schema || typeof schema !== 'object') return `No vocabulary is recorded for ${ref}.`
   const lines = [`Foundation ${ref}${info?.description ? ` — ${info.description}` : ''}`, '']
   for (const [name, t] of Object.entries(schema)) {
-    if (name.startsWith('_') || !t || typeof t !== 'object') continue
+    // A schema's own blocks (`_self`, the data schemas it registers) are no section type.
+    if (name.startsWith('_') || name === 'dataSchemas' || !t || typeof t !== 'object') continue
     const role = t.area
       ? ` (the site's ${t.area}: written once, shown on every page)`
       : t.inset
@@ -95,9 +121,10 @@ export function vocabularyText({ ref, schema, info = null }) {
       lines.push(...settings)
     }
     if (t.presets && typeof t.presets === 'object') lines.push(`  presets: ${Object.keys(t.presets).join(', ')}`)
-    if (t.data && typeof t.data === 'object') {
-      const keys = Object.entries(t.data).map(([k, v]) => `${k} (${typeof v === 'string' ? v : v?.schema ?? '?'})`)
-      if (keys.length) lines.push(`  records it shows: ${keys.join(', ')}`)
+    const data = dataLines(t.data)
+    if (data.length) {
+      lines.push('  data it reads, by key: records a query gives it, or a block written in the section as ```yaml:<key>')
+      lines.push(...data)
     }
     lines.push('')
   }
