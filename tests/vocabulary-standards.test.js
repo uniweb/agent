@@ -41,7 +41,7 @@ describe('the standards a foundation follows, in its vocabulary', () => {
   })
 
   it('says once what each shared setting means', () => {
-    const said = text.match(/A setting marked \[standard\] means the same in every foundation: [^\n]*/)?.[0]
+    const said = text.match(/A setting marked \[standard\] has a name that means the same in each foundation that uses it[^\n]*/)?.[0]
     expect(said).toBeTruthy()
     for (const { name } of SETTINGS) expect(said, name).toMatch(new RegExp(`\\b${name}\\b`))
   })
@@ -50,6 +50,22 @@ describe('the standards a foundation follows, in its vocabulary', () => {
     expect(text).toMatch(/- shape: how round the corners of cards, pictures and buttons are; 0 Square · 0\.5 Sharp · 1 Soft · 2 Round \(default 1\)/)
     expect(text).toMatch(/- type-lines: how much room there is between lines of text; 0\.9 Tight · 1 Normal · 1\.12 Relaxed \(default 1\)/)
     expect(text).not.toMatch(/- corners:/)
+  })
+
+  it("gives a foundation's own declaration first: its options, their labels, its default and its words", () => {
+    const own = vocabularyText({
+      ref: '@acme/site@1.0.0',
+      schema: {
+        _self: {
+          vars: {
+            shape: { options: [{ value: '0', label: 'Crisp' }, '1', '3'], default: '0', description: 'How round the cards are' },
+          },
+        },
+        Banner: { description: 'A strip' },
+      },
+    })
+    // Its own label wins, the standard's names a step it leaves unlabeled, and a step of its own stays bare.
+    expect(own).toMatch(/- shape: How round the cards are; 0 Crisp · 1 Soft · 3 \(default 0\)/)
   })
 
   it('says nothing of looks or families for a foundation that has neither', () => {

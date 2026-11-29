@@ -55,22 +55,40 @@ function settingLines(params, family) {
 
 /**
  * What a standard setting means, said once, as the families' settings define them
- * (`@uniweb/schemas/families` SETTINGS; a test holds that it names each one).
+ * (`@uniweb/schemas/families` SETTINGS; a test holds that it names each one). Information, never a
+ * judgment: a type that keeps words of its own is as valid as one that follows them.
  */
 const STANDARD_SETTINGS =
-  'A setting marked [standard] means the same in every foundation: layout is the arrangement, side where ' +
-  'the picture sits beside the words, columns how many across, align how the words are aligned, and picture ' +
-  "a picture's shape. Among layout's values, beside is the picture beside the words, stacked one above the " +
-  'other, centred, and over the words over the picture.'
+  "A setting marked [standard] has a name that means the same in each foundation that uses it, and so do " +
+  'the standard values among its options, while values beside them are the type\'s own: layout is the ' +
+  'arrangement, side where the picture sits beside the words, columns how many across, align how the words ' +
+  "are aligned, and picture a picture's shape. Among layout's values, beside is the picture beside the words, " +
+  'stacked one above the other, centred, and over the words over the picture.'
 
-/** The standard look variables a foundation declares (`@uniweb/schemas/looks`), each with its steps. */
+/**
+ * The standard look variables a foundation declares (`@uniweb/schemas/looks`), as it declares them.
+ * Its own declaration wins: its options and their labels, its default and its description. The
+ * standard fills in only what it leaves out: a label for a step it leaves unlabeled, its steps when it
+ * declares none, its description when it gives none.
+ */
 function lookLines(vars) {
   const lines = []
-  for (const name of Object.keys(vars && typeof vars === 'object' ? vars : {})) {
+  for (const [name, declared] of Object.entries(vars && typeof vars === 'object' ? vars : {})) {
     const look = getLook(name)
     if (!look) continue
-    const steps = look.options.map((o) => `${o.value} ${o.label}`).join(' · ')
-    lines.push(`- ${name}: ${look.description.toLowerCase()}; ${steps} (default ${look.default})`)
+    const d = declared && typeof declared === 'object' ? declared : { default: declared }
+    const standardLabel = (value) => look.options.find((o) => o.value === String(value))?.label
+    const steps = Array.isArray(d.options) && d.options.length
+      ? d.options.map((o) => {
+          const value = o && typeof o === 'object' ? o.value : o
+          const label = (o && typeof o === 'object' && o.label) || standardLabel(value)
+          return label ? `${value} ${label}` : String(value)
+        })
+      : look.options.map((o) => `${o.value} ${o.label}`)
+    const description = typeof d.description === 'string' && d.description.trim()
+      ? d.description.trim()
+      : look.description.charAt(0).toLowerCase() + look.description.slice(1)
+    lines.push(`- ${name}: ${description}; ${steps.join(' · ')} (default ${d.default ?? look.default})`)
   }
   return lines
 }
