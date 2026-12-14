@@ -100,10 +100,19 @@ const { text, isError } = await tools.find((t) => t.name === 'read_page').run({ 
 ```
 
 Each tool has a name, a description a model reads to choose it, its inputs as JSON Schema, and
-`run`, which answers in short text. A refusal is text too, and says what to do instead. The tools
-so far read: the sites, one site at a glance, the foundation's vocabulary, a page's sections and
-the layout areas. In a project, whose files are the site's copy, pass `{ project: true }` and the
-tools whose work the files already do are left out.
+`run`, which answers in short text. A refusal is text too, and says what to do instead.
+
+- **Reading:** the person's sites, one site at a glance, its foundation's vocabulary, a page's
+  sections, the layout areas and the theme.
+- **Changing:** a section written, added or removed, a new page, the layout, the theme and the
+  site's information. Each change names the version it read, so an edit the person made meanwhile
+  is never written over.
+- **Starting:** the looks a new site can take from a template, and a new site with one.
+- **Promote:** a site's networks and posts, and a draft of a post, which the person sends or
+  schedules.
+
+In a project, whose files are the site's copy, pass `{ project: true }`: the tools whose work the
+files already do are left out, and the sites, a site at a glance, the vocabulary and Promote remain.
 
 ## Over the Model Context Protocol
 
@@ -120,7 +129,7 @@ Code starts it, and it works as the person signed in to the CLI.
 
 ## Status
 
-Early. The reads are in place, served by `uniweb mcp`. Writing comes next.
+Early. The tools read and change a site's pages, layout and theme, served by `uniweb mcp`.
 
 ## License
 
